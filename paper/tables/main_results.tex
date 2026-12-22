@@ -1,0 +1,14 @@
+\begin{table*}[t]
+\centering
+\caption{Test-set results on IU X-Ray (334 studies, 80/10/10 split, findings section). Best value per column in bold.}
+\label{tab:main}
+\begin{tabular}{lcccccccc}
+\hline
+Model & BLEU-1 & BLEU-2 & BLEU-3 & BLEU-4 & ROUGE-1 & ROUGE-2 & ROUGE-L & Distinct reports \\
+\hline
+M1 ResNet-50 + GPT-2 (baseline) & 0.3202 & 0.1919 & 0.1339 & 0.0976 & 0.3565 & 0.1340 & 0.2667 & 14 \\
+M2 Swin-T + GPT-2 (no alignment) & 0.3966 & 0.2534 & 0.1741 & 0.1225 & \textbf{0.4528} & \textbf{0.1854} & \textbf{0.3277} & 1 \\
+M3 Swin-T + GPT-2 + alignment (ours) & \textbf{0.4042} & \textbf{0.2619} & \textbf{0.1814} & \textbf{0.1292} & 0.4271 & 0.1807 & 0.3174 & \textbf{38} \\
+\hline
+\end{tabular}
+\end{table*}

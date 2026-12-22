@@ -1,0 +1,18 @@
+\begin{table}[t]
+\centering
+\caption{Paired significance tests on per-study test scores (one-sided: is A better than B?). Per-study BLEU-4 means differ from the corpus-level BLEU-4 in Table~\ref{tab:main}.}
+\label{tab:sig}
+\footnotesize
+\begin{tabular}{llcccc}
+\hline
+A vs B & Metric & Mean A & Mean B & $p_{boot}$ & $p_{Wil}$ \\
+\hline
+M3 vs M2 & BLEU-4 & 0.0752 & 0.0710 & 0.2576 & 0.4512 \\
+M3 vs M2 & ROUGE-L & 0.3174 & 0.3277 & 0.9654 & 0.9094 \\
+M3 vs M1 & BLEU-4 & 0.0752 & 0.0538 & 0.0038 & $<$0.0001 \\
+M3 vs M1 & ROUGE-L & 0.3174 & 0.2667 & $<$0.0001 & $<$0.0001 \\
+M2 vs M1 & BLEU-4 & 0.0710 & 0.0538 & 0.0298 & $<$0.0001 \\
+M2 vs M1 & ROUGE-L & 0.3277 & 0.2667 & $<$0.0001 & $<$0.0001 \\
+\hline
+\end{tabular}
+\end{table}

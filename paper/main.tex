@@ -1,0 +1,270 @@
+% =====================================================================
+%  IEEE conference paper -- Cross-Modal Alignment for Radiology Report
+%  Generation from Chest X-Rays
+%  Compile on Overleaf: upload the whole paper/ folder AND the figures/
+%  folder (or copy figures/*.png into paper/figures/). Compiler: pdfLaTeX.
+%  All results are real values from the Part 3 notebook (15 Dec 2026).
+%  Red text in the PDF (\fillin) means a figure or table file is missing.
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\graphicspath{{figures/}{../figures/}}
+\newcommand{\fillin}[1]{\textcolor{red}{[#1]}}
+\newcommand{\figorbox}[2]{\IfFileExists{figures/#1}{\includegraphics[width=#2]{figures/#1}}{\IfFileExists{../figures/#1}{\includegraphics[width=#2]{../figures/#1}}{\fbox{\parbox{0.9\linewidth}{\centering\fillin{\detokenize{missing figure: #1}}}}}}}
+\newcommand{\tableorbox}[1]{\IfFileExists{tables/#1}{\input{tables/#1}}{\begin{table}[t]\centering\fillin{\detokenize{missing table: #1}}\end{table}}}
+
+\begin{document}
+
+\title{Duplicate-Aware Cross-Modal Alignment for Radiology Report Generation from Chest X-Rays with a Swin Transformer and GPT-2}
+
+\author{\IEEEauthorblockN{Waleed Arshad}
+\IEEEauthorblockA{\textit{Department of Electrical Engineering} \\
+\textit{COMSATS University Islamabad, Lahore Campus}\\
+Lahore, Pakistan \\
+Registration No. FA23-BEE-138 \\
+fa23-bee-138@cuilahore.edu.pk}}
+
+\maketitle
+
+\begin{abstract}
+Automatic radiology report generation aims to write the findings of a chest X-ray study directly from the images. Its central difficulty is the semantic gap between visual evidence and medical language, which is made worse by small datasets dominated by near-identical normal reports. We study a lightweight cross-modal alignment approach built on a Swin Transformer image encoder and a DistilGPT-2 decoder with cross-attention. In addition to the standard next-word loss, we add a duplicate-aware contrastive alignment loss that pulls the embedding of each study toward the embedding of its own report, computed by a text-only pass through the same decoder, while never treating studies with identical reports as negatives. The method needs no extra labels, knowledge bases, prior studies, or large language models. We evaluate on IU X-Ray with a leakage-free 80/10/10 study-level split, comparing a ResNet-50 baseline, the Swin model without alignment, and the full model, with an ablation on the alignment weight and on the number of views, paired significance tests, and attention and Grad-CAM visualizations. The full model obtains the highest BLEU-4 (0.129, against 0.122 without alignment and 0.098 for the baseline), but its advantage over the model without alignment is not statistically significant ($p=0.26$), and its ROUGE-L is slightly lower (0.317 against 0.328). An output-diversity check shows that the model without alignment produces one identical normal report for all 334 test studies, whereas the aligned model produces 38 distinct reports. The results indicate that overlap metrics alone can hide template collapse on IU X-Ray.
+\end{abstract}
+
+\begin{IEEEkeywords}
+radiology report generation, cross-modal alignment, contrastive learning, Swin Transformer, GPT-2, chest X-ray, IU X-Ray
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------
+\section{Introduction}
+Chest radiography is the most common imaging examination, and every study requires a written report, which places a heavy load on radiologists \cite{demner2016iuxray,johnson2019mimic}. Radiology report generation (RRG) aims to draft the \emph{Findings} paragraph automatically. Unlike generic image captioning \cite{vinyals2015show}, RRG must produce long multi-sentence text in which the clinically important content concerns small image regions and a few words, while most training studies are normal and are described by near-identical templates \cite{jing2018automatic,chen2020r2gen}. A model that fails to connect visual evidence to words therefore learns to emit a fluent but generic normal report.
+
+RRG is thus fundamentally a \emph{cross-modal} problem: image regions and medical phrases must be mapped to a shared representation. Explicit alignment between the modalities has become the main research direction, using memory-based semantic alignment \cite{tao2024mcsam}, knowledge- and topic-guided alignment \cite{huang2025kcap,mei2025topic}, contrastive learning \cite{hou2025recalibrated,zhu2025denoising,tang2026orthogonal,wang2026ocea}, contrastive pre-training on multi-view and longitudinal data \cite{liu2025mlrg,miao2026evoke,liu2026priorrg}, and multimodal large language models \cite{lee2025cxrllava,jayas2026llamarg,edirisinghe2025metacxr}. These methods, however, require memory banks, handcrafted dictionaries, auxiliary labels, prior examinations, patient context, or billions of parameters, which limits their use on small datasets and modest hardware.
+
+This paper studies a lightweight alternative built from a hierarchical Swin Transformer encoder \cite{liu2021swin} and a distilled GPT-2 decoder \cite{radford2019gpt2,sanh2019distilbert}. Our contributions are:
+\begin{itemize}
+\item a \emph{duplicate-aware} contrastive alignment loss, based on InfoNCE \cite{oord2018cpc,radford2021clip}, that aligns image and report embeddings without treating identical template reports as negatives, adding only two small projection heads;
+\item a controlled comparison that separates the effect of the encoder (ResNet-50 vs.\ Swin-T) from the effect of the alignment loss, plus an ablation on the loss weight and on the number of views;
+\item a reproducible 80/10/10 study-level IU X-Ray pipeline with paired significance testing, an output-diversity check that exposes template collapse behind competitive BLEU and ROUGE scores, and attention/Grad-CAM visualizations, with public code.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Related Work}
+\subsection{Radiology report generation}
+Early RRG systems combined CNN encoders with hierarchical recurrent decoders and co-attention \cite{jing2018automatic}. Memory-driven Transformers (R2Gen) \cite{chen2020r2gen} and cross-modal memory networks \cite{chen2021cmn} became standard baselines on IU X-Ray \cite{demner2016iuxray} and MIMIC-CXR \cite{johnson2019mimic}. Later work injected posterior and prior knowledge \cite{liu2021ppked,huang2023kiut}, generated region-guided sentences \cite{tanida2023rgrg}, used graph-enhanced contrastive learning \cite{li2023dcl}, or refined memory with conditional self-attention \cite{shahzadi2024csamdt}.
+
+\subsection{Cross-modal alignment}
+MCSAM \cite{tao2024mcsam} aligns retrieved clinical memories across modalities. KCAP \cite{huang2025kcap} uses dictionary knowledge words as a bridge between modalities, and Mei \emph{et al.} \cite{mei2025topic} align images and text at topic and token level with a global--local contrastive loss. OCEA \cite{wang2026ocea} combines a multi-label contrastive loss with a global image--report contrastive loss and explicitly identifies normal-sample bias as an obstacle. Other recent designs include recalibrated alignment with weakly supervised contrastive learning \cite{hou2025recalibrated}, multi-level cross-attention with contrastive learning \cite{zhu2025denoising}, orthogonal adaptive contrastive learning \cite{tang2026orthogonal}, image--label alignment \cite{zhao2026mpcxr}, association alignment matrices \cite{liang2026aamn}, and collaborative fusion \cite{hou2026collaborative}. Contrastive pre-training with multi-view and longitudinal data improves MIMIC-CXR results \cite{liu2025mlrg,miao2026evoke,liu2026priorrg}. Medical image--text contrastive learning itself is well established \cite{wang2022medclip}.
+
+\subsection{Encoders, decoders and large models}
+Swin Transformers have been combined with BERT-style text encoders through gated fusion \cite{xu2026swinclinicalbert} and with CNN and ViT encoders in multi-encoder VLMs \cite{edirisinghe2025metacxr}. A GPT-2 decoder with a distilled ViT \cite{dosovitskiy2021vit} encoder was proposed in \cite{tsaniya2025vitgpt2}. Large multimodal LLMs \cite{lee2025cxrllava,jayas2026llamarg} report strong clinical accuracy at a very large data and compute cost. Table~\ref{tab:lit} summarizes representative recent methods.
+
+\begin{table*}[t]
+\centering
+\caption{Representative 2024--2026 report-generation methods (information taken from the published abstracts).}
+\label{tab:lit}
+\footnotesize
+\begin{tabular}{@{}p{2.6cm}p{1.9cm}p{4.2cm}p{2.8cm}p{4.6cm}@{}}
+\toprule
+Method & Venue & Alignment / key idea & Datasets & Reported result (abstract) \\
+\midrule
+MCSAM \cite{tao2024mcsam} & JBHI 2024 & memory bank + semantic alignment module & MIMIC-CXR & state of the art (no numbers given) \\
+KCAP \cite{huang2025kcap} & TMM 2025 & knowledge-dictionary-guided alignment, progressive fusion & IU X-Ray, MIMIC-CXR & effective on both (no numbers given) \\
+Topic learning \cite{mei2025topic} & TMM 2025 & global--local contrastive topic alignment & IU X-Ray, MIMIC-CXR & outperforms baselines (no numbers given) \\
+MLRG \cite{liu2025mlrg} & CVPR 2025 & multi-view longitudinal contrastive pre-training & MIMIC-CXR, MIMIC-ABN, Two-view CXR & +2.3\% BLEU-4 on MIMIC-CXR \\
+ViT+GPT-2 \cite{tsaniya2025vitgpt2} & Access 2025 & distilled ViT, hierarchical attention, GPT-2 & MIMIC-CXR & BLEU 0.127 \\
+META-CXR \cite{edirisinghe2025metacxr} & Access 2025 & multi-encoder (incl.\ Swin) + Q-Former + LLM & MIMIC-CXR, CheXpert & METEOR 0.173, BERTScore 0.426 \\
+CXR-LLaVA \cite{lee2025cxrllava} & Eur.\ Radiol.\ 2025 & ViT + LLaVA-style LLM & MIMIC + external & F1 0.81 internal / 0.56 external \\
+EVOKE \cite{miao2026evoke} & Bioinf.\ 2026 & multi-view contrastive + indication text & MIMIC-CXR and others & +2.9\% F1-RadGraph on MIMIC-CXR \\
+LlamaRG \cite{jayas2026llamarg} & CVPRF 2026 & 11B multimodal LLM + RL & MIMIC-CXR & superior (no numbers given) \\
+OCEA \cite{wang2026ocea} & SMC 2026 & observation-guided, multi-label + global contrastive & IU X-Ray, MIMIC-CXR & competitive or superior \\
+\midrule
+\textbf{Ours} & -- & duplicate-aware contrastive loss, no extra labels & IU X-Ray & Table~\ref{tab:main} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% ---------------------------------------------------------------------
+\section{Problem Formulation}
+A study consists of $V$ views $\mathcal{I}=\{I_1,\dots,I_V\}$ ($V{=}2$: frontal and lateral) and a findings report $Y=(y_1,\dots,y_T)$ of tokens. We learn
+\begin{equation}
+p_\theta(Y\mid\mathcal{I})=\prod_{t=1}^{T}p_\theta\left(y_t\mid y_{<t},\mathcal{I}\right),
+\label{eq:factor}
+\end{equation}
+and at test time produce $\hat{Y}$ by decoding from (\ref{eq:factor}). Quality is measured by n-gram overlap between $\hat{Y}$ and $Y$ with BLEU \cite{papineni2002bleu} and ROUGE \cite{lin2004rouge}. We address three research questions: whether the Swin encoder improves over ResNet-50 (RQ1), whether an explicit alignment loss improves over cross-attention alone (RQ2), and how the alignment weight and the number of views affect the result (RQ3).
+
+% ---------------------------------------------------------------------
+\section{Proposed Methodology}
+Fig.~\ref{fig:arch} shows the complete pipeline.
+
+\begin{figure*}[t]
+\centering
+\figorbox{block_diagram.png}{0.95\textwidth}
+\caption{Proposed architecture. Both views pass through a shared Swin-T encoder; patch tokens are projected and tagged with a view embedding, then consumed by DistilGPT-2 through cross-attention. During training, the duplicate-aware contrastive alignment module (red) adds $\mathcal{L}_{align}$.}
+\label{fig:arch}
+\end{figure*}
+
+\subsection{Visual encoder and projection}
+Each view is encoded by an ImageNet-pretrained Swin-T \cite{liu2021swin}, which outputs a $7{\times}7$ grid of $C{=}768$-dimensional patch features $F_v\in\mathbb{R}^{49\times C}$. They are mapped to the decoder width $d{=}768$ and tagged with a learned view embedding $e_v$, as defined in (\ref{eq:proj}):
+\begin{equation}
+H_v=\mathrm{LN}(F_vW_p+b_p)+e_v,\qquad H=[H_1;H_2]\in\mathbb{R}^{98\times d}.
+\label{eq:proj}
+\end{equation}
+The baseline replaces Swin-T with ResNet-50 \cite{he2016resnet} ($C{=}2048$), keeping everything else identical.
+
+\subsection{Decoder with cross-attention}
+DistilGPT-2 \cite{radford2019gpt2,sanh2019distilbert} (6 layers) is extended with a cross-attention sub-layer in every block \cite{vaswani2017attention}. With text hidden states $S$ as queries and visual tokens $H$ as keys and values,
+\begin{equation}
+\mathrm{CA}(S,H)=\mathrm{softmax}\!\left(\frac{(SW_Q)(HW_K)^{\top}}{\sqrt{d_k}}\right)HW_V .
+\label{eq:ca}
+\end{equation}
+The generation loss in (\ref{eq:ce}) is the token-level cross-entropy
+\begin{equation}
+\mathcal{L}_{CE}=-\frac{1}{T}\sum_{t=1}^{T}\log p_\theta\left(y_t\mid y_{<t},H\right).
+\label{eq:ce}
+\end{equation}
+
+\subsection{Duplicate-aware contrastive alignment}
+For a batch of $B$ studies we form an image embedding from the mean visual token and a text embedding from a \emph{text-only} pass of the decoder (cross-attention disabled), mean-pooled over the report tokens $\bar{s}_j$. Their scaled similarity $s_{ij}$ is given by (\ref{eq:sim}):
+\begin{equation}
+v_i=\frac{g_{img}(\bar{h}_i)}{\lVert g_{img}(\bar{h}_i)\rVert},\quad
+t_j=\frac{g_{txt}(\bar{s}_j)}{\lVert g_{txt}(\bar{s}_j)\rVert},\quad
+s_{ij}=\frac{v_i^{\top}t_j}{\tau},
+\label{eq:sim}
+\end{equation}
+where $g_{img},g_{txt}$ are two-layer MLPs and $\tau$ is a learnable temperature initialized to $0.07$ \cite{radford2021clip}. Standard InfoNCE \cite{oord2018cpc} uses a one-hot target per row. Because many IU X-Ray studies share an identical report, we instead use the soft targets in (\ref{eq:targets}), which treat all identical reports as positives:
+\begin{equation}
+q_{ij}=\frac{\mathbb{1}[Y_i=Y_j]}{\sum_{k=1}^{B}\mathbb{1}[Y_i=Y_k]} .
+\label{eq:targets}
+\end{equation}
+The alignment loss is the symmetric cross-entropy between $q$ and the row/column softmax of $S=[s_{ij}]$:
+\begin{equation}
+\mathcal{L}_{align}=-\frac{1}{2B}\sum_{i=1}^{B}\sum_{j=1}^{B}q_{ij}\Big[\log\sigma_j(S_{i,:})+\log\sigma_j(S_{:,i}^{\top})\Big],
+\label{eq:align}
+\end{equation}
+where $\sigma_j$ is the $j$-th softmax output. Because $t_j$ is produced by the decoder itself, (\ref{eq:align}) pulls the decoder's language space toward the visual space. The training objective is
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{CE}+\lambda\,\mathcal{L}_{align},
+\label{eq:total}
+\end{equation}
+and setting $\lambda{=}0$ recovers the model without alignment. Alignment is used only in training; inference cost is unchanged.
+
+% ---------------------------------------------------------------------
+\section{Dataset and Preprocessing}
+\subsection{IU X-Ray}
+IU X-Ray \cite{demner2016iuxray} contains 3,955 de-identified reports and 7,470 images (CC BY-NC-ND 4.0). Parsing the XML files, we kept the 3,337 studies that have a non-empty \emph{Findings} section and at least one image; 2,790 of them have exactly two images. Pairing follows the \texttt{parentImage} tags; we use the first two images (one image is duplicated when only one exists), as in common practice \cite{chen2020r2gen}. Fig.~\ref{fig:grid} shows examples.
+
+\subsection{Text preprocessing}
+Reports are lower-cased; the anonymization tokens ``XXXX'' are removed; list numbering and non-alphanumeric symbols are stripped; punctuation is normalized. Reports are tokenized with the GPT-2 byte-pair tokenizer and truncated to 128 tokens (the 95th percentile of the raw findings is 59 words).
+
+\subsection{Image preprocessing and augmentation}
+Images are converted to grayscale, resized to $256{\times}256$, and enhanced by CLAHE \cite{pizer1987ahe,zuiderveld1994clahe} (clip limit 2, $8{\times}8$ tiles). CLAHE equalizes the histogram of each tile $k$ with the clipped cumulative distribution in (\ref{eq:clahe}),
+\begin{equation}
+T_k(x)=\Big\lfloor (L-1)\sum_{u=0}^{x}\frac{\min(h_k(u),\beta)+r_k}{N_k}\Big\rfloor ,
+\label{eq:clahe}
+\end{equation}
+where $h_k$ is the tile histogram, $\beta$ the clip level, $r_k$ the redistributed excess and $N_k$ the pixel count, followed by bilinear blending between tiles. Training augmentation uses random resized crops (scale 0.85--1.0) to $224{\times}224$, rotations up to $\pm7^\circ$, and $\pm15\%$ brightness/contrast jitter. Horizontal flips are \emph{not} used because they would swap the cardiac side.
+
+\subsection{Split}
+The data are split 80/10/10 at \emph{study} level, stratified by the ``normal'' MeSH tag, giving 2,669/334/334 studies. An automatic check confirms that no study and no image appears in two splits. Because public IU X-Ray results commonly use a 70/10/20 split \cite{chen2020r2gen}, our numbers are not directly comparable to published values; all compared models are therefore trained and tested by us on the same split.
+
+\begin{figure*}[t]
+\centering
+\figorbox{data_summary_grid.png}{0.8\textwidth}
+\caption{Data summary grid: five IU X-Ray studies showing the original image, the CLAHE-preprocessed image, a training augmentation, and the original vs.\ processed findings.}
+\label{fig:grid}
+\end{figure*}
+
+% ---------------------------------------------------------------------
+\section{Experimental Setup}
+All models are implemented in PyTorch with \texttt{timm} and Hugging Face Transformers \cite{wolf2020transformers} and trained on one NVIDIA T4 GPU (Google Colab) with mixed precision. We use AdamW \cite{loshchilov2019adamw} (weight decay 0.01), learning rate $5{\times}10^{-5}$ for the encoder and $10^{-4}$ for all other parameters, cosine decay with 5\% warm-up, batch size 16, gradient clipping at 1.0, up to 15 epochs, and early stopping with patience 4 on validation BLEU-4. Decoding is greedy, up to 100 tokens, with repeated 4-grams blocked. The default alignment weight is $\lambda{=}0.5$ with projection dimension 256. Seed 42 is used for all runs. Because of session limits on the free GPU, training could be interrupted and resumed from saved checkpoints.
+
+\textbf{Compared models.} M1: ResNet-50 + DistilGPT-2 (baseline); M2: Swin-T + DistilGPT-2 with $\lambda{=}0$ (no alignment); M3: Swin-T + DistilGPT-2 with duplicate-aware alignment (full model). Ablations vary $\lambda\in\{0,0.1,0.5,1.0\}$ and use a single view.
+
+\textbf{Metrics and significance.} We report BLEU-1 to BLEU-4 \cite{papineni2002bleu} (pycocoevalcap implementation) and ROUGE-1, ROUGE-2 and ROUGE-L F-measures \cite{lin2004rouge}. For paired comparisons we compute per-study BLEU-4 and ROUGE-L and apply a one-sided paired bootstrap test with $R{=}10{,}000$ resamples \cite{koehn2004significance}, whose p-value is defined in (\ref{eq:boot}),
+\begin{equation}
+p=\frac{1}{R}\sum_{r=1}^{R}\mathbb{1}\!\left[\bar{m}^{(r)}_{A}-\bar{m}^{(r)}_{B}\le 0\right],
+\label{eq:boot}
+\end{equation}
+and the Wilcoxon signed-rank test \cite{wilcoxon1945}.
+
+% ---------------------------------------------------------------------
+\section{Results and Discussion}
+\tableorbox{main_results.tex}
+Quantitative test results are listed in Table~\ref{tab:main}. Training curves are shown in Fig.~\ref{fig:curves}.
+
+\textbf{Encoder (RQ1).} Replacing ResNet-50 with Swin-T raises BLEU-4 from 0.098 to 0.122 and ROUGE-L from 0.267 to 0.328. Both differences are significant in the paired tests of Table~\ref{tab:sig}. However, as discussed below, M2 generates the same report for every study, so this gain cannot be attributed to better use of the image.
+
+\textbf{Alignment (RQ2).} M3 has the highest BLEU-1 to BLEU-4, but the BLEU-4 gain over M2 (0.129 against 0.122) is not significant ($p=0.26$, bootstrap; $p=0.45$, Wilcoxon). ROUGE-1, ROUGE-2 and ROUGE-L are lower for M3 than for M2; for ROUGE-L the one-sided bootstrap value of $0.97$ means that the evidence points in favor of M2. The corpus statistics explain the BLEU difference: M3 has \emph{lower} n-gram precision than M2 (0.441 against 0.497 for unigrams, 0.051 against 0.053 for 4-grams), but its reports are longer (92\% against 82\% of the reference length) and therefore receive a smaller brevity penalty. We conclude that the alignment loss does not produce a demonstrable improvement in overlap metrics in this setting.
+
+\tableorbox{significance.tex}
+
+\begin{figure}[t]
+\centering
+\figorbox{training_curves.png}{\columnwidth}
+\caption{Validation cross-entropy and BLEU-4 per epoch for all runs.}
+\label{fig:curves}
+\end{figure}
+
+\textbf{Template collapse.} Counting distinct outputs over the 334 test studies gives 14 for M1, 1 for M2 and 38 for M3. M2 has therefore collapsed to a single normal template that ignores the input, yet it scores significantly higher than M1 and has the best ROUGE values. This demonstrates that BLEU and ROUGE reward a well-chosen normal sentence on a dataset dominated by normal reports. M3 is the only Swin model of the two that varies its output with the image, which is consistent with the purpose of the alignment loss, but 38 distinct reports for 334 studies is still low, and diversity does not imply correctness.
+
+\textbf{Qualitative comparison.} Table~\ref{tab:qual} shows two abnormal test studies. All three models miss the abnormal finding in both. For study 2848, M3 states that the heart size is normal although the reference reports mild cardiomegaly, and it adds degenerative changes of the spine that the reference does not mention.
+
+\textbf{Likely cause.} Checkpoints were selected by validation BLEU-4, which fluctuates strongly between epochs while validation cross-entropy is still decreasing (Fig.~\ref{fig:curves}). For M2 the best value occurs already at epoch 2. This criterion can favor early checkpoints that emit a high-scoring template. Selecting by validation loss or by a clinical metric is a natural next step.
+
+\begin{table*}[t]
+\centering
+\caption{Generated findings for two abnormal test studies (abnormal reference findings in bold).}
+\label{tab:qual}
+\footnotesize
+\begin{tabular}{@{}p{1.5cm}p{7.6cm}p{7.6cm}@{}}
+\toprule
+ & Study 2848 & Study 3798 \\
+\midrule
+Reference & \textbf{mild cardiomegaly.} lungs are clear. \textbf{calcified hilar.} no pleural effusion or pneumothorax. soft tissues and showed unremarkable. & the heart is normal in size. the pulmonary vascularity is within normal limits in appearance. no pneumothorax or pleural effusion. \textbf{patchy right lower lung opacification is noted.} \\
+M1 & the heart size and mediastinal contours appear within normal limits. the lungs are free of any focal infiltrates. there are no nodules or masses. no visible pneumothorax. [\ldots] & the heart size and mediastinal contours appear within normal limits. the lungs are free of any focal infiltrates. there are no nodules or masses. no visible pneumothorax. [\ldots] \\
+M2 & the heart size and pulmonary vascularity appear within normal limits. the lungs are free of focal airspace disease. no pleural effusion or pneumothorax is seen. & the heart size and pulmonary vascularity appear within normal limits. the lungs are free of focal airspace disease. no pleural effusion or pneumothorax is seen. \\
+M3 & the heart size is normal. the mediastinal contour is within normal limits. the lungs are free of any focal infiltrates. there is no pneumothorax or pleural effusion. there is mild degenerative changes of the thoracic spine. & the heart size and pulmonary vascularity appear within normal limits. the lungs are free of focal airspace disease. no pleural effusion or pneumothorax is seen. \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% ---------------------------------------------------------------------
+\section{Ablation Study}
+\tableorbox{ablation.tex}
+Table~\ref{tab:ablation} varies the alignment weight $\lambda$ in (\ref{eq:total}) and the number of views. BLEU-4 rises from 0.122 without alignment to 0.125 at $\lambda{=}0.1$ and 0.129 at $\lambda{=}0.5$, then drops to 0.094 at $\lambda{=}1.0$, which suggests that a strong alignment term interferes with learning to generate text. ROUGE-L does not follow this pattern: it is highest without alignment (0.328) and is 0.294, 0.317 and 0.288 for the three positive weights. Using a single view lowers BLEU-4 from 0.129 to 0.097 and ROUGE-L from 0.317 to 0.300, so the second view appears useful (RQ3). The ablation runs were not tested for significance, and each is a single training run, so small differences should not be over-interpreted.
+
+% ---------------------------------------------------------------------
+\section{Explainability}
+Fig.~\ref{fig:explain} visualizes, for test studies, Grad-CAM \cite{selvaraju2017gradcam} computed on the final Swin features with respect to the log-likelihood of the generated report, and the cross-attention weights of (\ref{eq:ca}), averaged over heads and layers, for selected medical words. The Grad-CAM map is defined in (\ref{eq:gradcam}):
+\begin{equation}
+M=\mathrm{ReLU}\Big(\sum_{c}\alpha_c A_c\Big),\quad \alpha_c=\frac{1}{49}\sum_{p}\frac{\partial \log p_\theta(\hat{Y}\mid\mathcal{I})}{\partial A_{p,c}} .
+\label{eq:gradcam}
+\end{equation}
+The maps do not support a clear clinical grounding. For the word ``heart'', attention concentrates on the upper lung fields in the first study and on both lungs in the second, rather than on the cardiac silhouette, and the maps for ``heart'' and ``lungs'' are similar. Several maps also respond at image borders. Grad-CAM highlights the lower central chest in the frontal view of the first study but a lung region in the second. The decoder therefore appears to rely largely on its language prior, in agreement with the low output diversity. These maps are qualitative: attention weights are not causal explanations, and the $7{\times}7$ resolution is coarse. They do not establish clinical validity.
+
+\begin{figure*}[t]
+\centering
+\figorbox{explain_1.png}{0.85\textwidth}\\[4pt]
+\figorbox{explain_2.png}{0.85\textwidth}
+\caption{Explainability for test studies 3190 (top) and 2848 (bottom), model M3: input views, Grad-CAM of the generated report, and cross-attention maps for selected words, with ground-truth (GT) and generated (GEN) findings.}
+\label{fig:explain}
+\end{figure*}
+
+% ---------------------------------------------------------------------
+\section{Limitations}
+(i) BLEU and ROUGE measure lexical overlap, not clinical correctness; negations such as ``no effusion'' versus ``effusion'' are poorly penalized. Clinical-efficacy metrics based on CheXbert labels \cite{smit2020chexbert} were not computed. (ii) IU X-Ray is small and from one institution, and our 80/10/10 split differs from the common 70/10/20 split, so results are not directly comparable with published numbers. (iii) The generated reports are dominated by normal templates and miss abnormal findings in the examples inspected; the system is not suitable for clinical use. (iv) Each configuration was trained once with a single seed because of compute limits; significance tests capture test-set variability, not training variability. (v) View identity is not recorded in the XML files, so views are taken in file order. (vi) No radiologist evaluated the reports.
+
+% ---------------------------------------------------------------------
+\section{Conclusion and Future Work}
+We presented a lightweight cross-modal alignment approach for chest X-ray report generation that combines a Swin Transformer encoder, a DistilGPT-2 decoder with cross-attention, and a duplicate-aware contrastive alignment loss requiring no extra labels or external knowledge. On IU X-Ray the aligned model achieved the highest BLEU-4 and more varied reports than the model without alignment, which collapsed to a single template, but the metric improvement was not statistically significant and ROUGE was slightly lower. The main lesson is that BLEU and ROUGE should be accompanied by significance tests and an output-diversity check on template-heavy datasets. Future work includes checkpoint selection by validation loss, clinical-efficacy evaluation, multi-seed training, larger datasets such as MIMIC-CXR \cite{johnson2019mimic}, and sentence-level or region-level alignment.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
