@@ -58,7 +58,8 @@ Dependencies are listed in `requirements.txt`. Library versions are pinned for t
 IU X-Ray / Indiana University Chest X-ray Collection (Demner-Fushman et al., JAMIA 2016), downloaded from https://openi.nlm.nih.gov. It is licensed **CC BY-NC-ND 4.0**, so the images are **not** included in this repository.
 
 ## Trained weights
-Checkpoints are too large for GitHub. Download them here: **[add Google Drive link]**
+Checkpoints are too large for GitHub. Download them here: **(https://drive.google.com/drive/folders/1zgkBe7RzUYG8_rPBLpUBcz9YcLRMtX9D?usp=sharing)**
+Checkpoints are too large for GitHub. Download them here: ****
 
 ## Results
 Test set: 334 studies. Each model was trained once (seed 42).
