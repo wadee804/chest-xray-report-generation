@@ -42,7 +42,7 @@ figures/            generated figures
 | A3 | Swin-T | 0.5 | 1 | Ablation: number of views |
 
 ## How to reproduce (Google Colab, free T4 GPU)
-1. 1. Download this repository (green **Code** button, then **Download ZIP**), unzip it, and upload the folder to Google Drive as `MyDrive/AI_LAB_Project`. The notebooks download the dataset themselves. To skip training, download the trained models from the link under "Trained weights" into `AI_LAB_Project/weights/`.
+1. Download this repository (green **Code** button, then **Download ZIP**), unzip it, and upload the folder to Google Drive as `MyDrive/AI_LAB_Project`. The notebooks download the dataset themselves. To skip training, download the trained models from the link under "Trained weights" into `AI_LAB_Project/weights/`.
 2. `notebooks/Part1_prepare_data.ipynb` (CPU runtime, once): downloads IU X-Ray, preprocesses it, makes the split and saves it all to Drive.
 3. `notebooks/Part2_train.ipynb` (T4 GPU, repeat until finished): continues the first unfinished model, saves to Drive every few minutes, and disconnects after about 40 minutes.
 4. `notebooks/Part3_results.ipynb` (CPU runtime): result tables, significance tests and figures.
