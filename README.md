@@ -59,7 +59,6 @@ IU X-Ray / Indiana University Chest X-ray Collection (Demner-Fushman et al., JAM
 
 ## Trained weights
 Checkpoints are too large for GitHub. Download them here: **(https://drive.google.com/drive/folders/1zgkBe7RzUYG8_rPBLpUBcz9YcLRMtX9D?usp=sharing)**
-Checkpoints are too large for GitHub. Download them here: ****
 
 ## Results
 Test set: 334 studies. Each model was trained once (seed 42).
